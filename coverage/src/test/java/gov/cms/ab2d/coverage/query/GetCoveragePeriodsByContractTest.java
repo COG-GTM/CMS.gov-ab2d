@@ -99,4 +99,34 @@ class GetCoveragePeriodsByContractTest {
         assertEquals(expected, actual);
     }
 
+    @Test
+    void test_periods_with_gaps_and_overlap_across_tables() {
+        val template = new NamedParameterJdbcTemplate(container.getDataSource());
+        val noParams = new MapSqlParameterSource();
+        template.update("""
+            insert into v3.coverage_v3_historical values
+                (1, 'Z5555', 2025, 1, 'M1'), (2, 'Z5555', 2025, 1, 'M2'), (1, 'Z5555', 2025, 2, 'M1'),
+                (1, 'Z5555', 2025, 4, 'M1'), (1, 'Z5555', 2025, 12, 'M1')
+            on conflict do nothing
+            """, noParams);
+        template.update("""
+            insert into v3.coverage_v3 values
+                (1, 'Z5555', 2025, 4, 'M1'), (2, 'Z5555', 2025, 12, 'M2'), (1, 'Z5555', 2026, 2, 'M1')
+            on conflict do nothing
+            """, noParams);
+
+        val expected = template.query(
+                DISTINCT_PERIODS_QUERY,
+                new MapSqlParameterSource().addValue("contract", "Z5555"),
+                (rs, rowNum) -> new YearMonthRecord(rs.getInt(1), rs.getInt(2)));
+        val periods = query.getCoveragePeriodsForContract("Z5555");
+        assertEquals(expected, periods);
+        assertEquals(List.of(
+                new YearMonthRecord(2025, 1),
+                new YearMonthRecord(2025, 2),
+                new YearMonthRecord(2025, 4),
+                new YearMonthRecord(2025, 12),
+                new YearMonthRecord(2026, 2)), periods);
+    }
+
 }
