@@ -19,11 +19,30 @@ public class GetCoveragePeriodsByContract extends CoverageV3BaseQuery {
         this.mapper = new YearMonthRecordRowMapper();
     }
 
+    // Loose index scan: each step jumps to the next (year, month) of the contract through the
+    // (contract, year, month) indexes instead of reading every coverage row of the contract.
     private static final String SELECT_COVERAGE_PERIODS  =
     """
-    select distinct year, month from v3.coverage_v3 where contract = :contract
+    with recursive recent as (
+        (select year, month from v3.coverage_v3 where contract = :contract order by year, month limit 1)
+        union all
+        select next_period.year, next_period.month from recent cross join lateral (
+            select year, month from v3.coverage_v3
+            where contract = :contract and (year, month) > (recent.year, recent.month)
+            order by year, month limit 1
+        ) next_period
+    ), historical as (
+        (select year, month from v3.coverage_v3_historical where contract = :contract order by year, month limit 1)
+        union all
+        select next_period.year, next_period.month from historical cross join lateral (
+            select year, month from v3.coverage_v3_historical
+            where contract = :contract and (year, month) > (historical.year, historical.month)
+            order by year, month limit 1
+        ) next_period
+    )
+    select year, month from recent
     union
-    select distinct year, month from v3.coverage_v3_historical where contract = :contract
+    select year, month from historical
     order by year asc, month asc
     """;
 
